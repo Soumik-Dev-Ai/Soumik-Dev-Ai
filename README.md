@@ -130,8 +130,8 @@ Full-stack real-time chat. Async WebSocket manager, Alembic migrations, group co
 ### 📊 GitHub Analytics
 
 <div align="center">
-  <img height="182" src="./analytics-stats.svg" alt="GitHub Stats" />
-  <img height="182" src="./analytics-streak.svg" alt="GitHub Streak" />
+  <img width="49%" src="./analytics-stats.svg" alt="GitHub Stats" />
+  <img width="49%" src="./analytics-streak.svg" alt="GitHub Streak" />
 </div>
 
 <br>
