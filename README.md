@@ -66,7 +66,7 @@
 <br>
 
 #### Most Used Languages
-<img src="https://github-readme-stats.shion.dev/api/top-langs/?username=Soumik-Dev-Ai&layout=compact&theme=github_dark&hide_border=true&bg_color=0d1117&title_color=58A6FF&text_color=c9d1d9&langs_count=8" alt="Most Used Languages" />
+<img src="./analytics-langs.svg" alt="Most Used Languages" />
 
 </div>
 
@@ -130,14 +130,14 @@ Full-stack real-time chat. Async WebSocket manager, Alembic migrations, group co
 ### 📊 GitHub Analytics
 
 <div align="center">
-  <img height="175" src="https://github-readme-stats.shion.dev/api?username=Soumik-Dev-Ai&show_icons=true&theme=github_dark&hide_border=true&bg_color=0d1117&title_color=58A6FF&icon_color=58A6FF&text_color=c9d1d9&include_all_commits=true&count_private=true" alt="GitHub Stats" />
-  <img height="175" src="https://streak-stats.demolab.com/?user=Soumik-Dev-Ai&theme=github-dark-blue&hide_border=true&background=0d1117&stroke=30363d&ring=58A6FF&fire=58A6FF&currStreakLabel=58A6FF" alt="GitHub Streak" />
+  <img height="182" src="./analytics-stats.svg" alt="GitHub Stats" />
+  <img height="182" src="./analytics-streak.svg" alt="GitHub Streak" />
 </div>
 
 <br>
 
 <div align="center">
-  <img src="https://github-readme-activity-graph.vercel.app/graph?username=Soumik-Dev-Ai&theme=github-dark&hide_border=true&bg_color=0d1117&color=58A6FF&line=58A6FF&point=c9d1d9&area=true&area_color=58A6FF" width="95%" alt="Contribution Graph" />
+  <img src="./analytics-graph.svg" width="95%" alt="Contribution Graph" />
 </div>
 
 ---
