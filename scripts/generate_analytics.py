@@ -66,12 +66,13 @@ def fetch_calendar_html(login: str, year: int | None = None) -> tuple[int, dict[
     with urllib.request.urlopen(req, timeout=20) as resp:
         html = resp.read().decode("utf-8", "ignore")
 
-    id_to_date = dict(
-        re.findall(
-            r'id="(contribution-day-component-\d+-\d+)"[^>]*data-date="(\d{4}-\d{2}-\d{2})"',
-            html,
-        )
-    )
+    id_to_date: dict[str, str] = {}
+    for td in re.findall(r"<td\b[^>]*ContributionCalendar-day[^>]*>", html):
+        dm = re.search(r'data-date="(\d{4}-\d{2}-\d{2})"', td)
+        im = re.search(r'id="(contribution-day-component-\d+-\d+)"', td)
+        if dm and im:
+            id_to_date[im.group(1)] = dm.group(1)
+
     tips = re.findall(
         r'for="(contribution-day-component-\d+-\d+)"[^>]*>(\d+|No)\s+contribution',
         html,
