@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Generate accurate self-hosted GitHub Analytics SVGs from the GraphQL API.
+"""Generate accurate self-hosted GitHub Analytics SVGs.
+
+Combines:
+  - GitHub GraphQL API (profile metadata, years, public repos, stars, PRs, issues, languages)
+  - GitHub public contribution calendar (/users/<login>/contributions), which honors the
+    user's "Include private contributions on my profile" setting even when run in Actions
+    with the repo-scoped GITHUB_TOKEN.
 
 Outputs (all #0d1117 dark theme with #58A6FF accent):
   - analytics-stats.svg  (All-time & 1-year stats card)
@@ -9,9 +15,10 @@ Outputs (all #0d1117 dark theme with #58A6FF accent):
 """
 import json
 import os
+import re
 import sys
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 API = "https://api.github.com/graphql"
@@ -50,6 +57,39 @@ def gql(query: str, variables: dict, token: str) -> dict:
     return payload["data"]["user"]
 
 
+def fetch_calendar_html(login: str, year: int | None = None) -> tuple[int, dict[str, int]]:
+    """Fetch GitHub's rendered contribution calendar (includes private counts when enabled)."""
+    url = f"https://github.com/users/{login}/contributions"
+    if year is not None:
+        url += f"?from={year}-01-01&to={year}-12-31"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        html = resp.read().decode("utf-8", "ignore")
+
+    id_to_date = dict(
+        re.findall(
+            r'id="(contribution-day-component-\d+-\d+)"[^>]*data-date="(\d{4}-\d{2}-\d{2})"',
+            html,
+        )
+    )
+    tips = re.findall(
+        r'for="(contribution-day-component-\d+-\d+)"[^>]*>(\d+|No)\s+contribution',
+        html,
+    )
+    days: dict[str, int] = {}
+    for cid, val in tips:
+        dt = id_to_date.get(cid)
+        if dt:
+            days[dt] = 0 if val == "No" else int(val)
+
+    heading = re.search(
+        r"([\d,]+)\s+contributions?\s+in\s+(?:the\s+last\s+year|\d{4})",
+        html,
+    )
+    total = int(heading.group(1).replace(",", "")) if heading else sum(days.values())
+    return total, days
+
+
 def fetch_all_metrics(login: str, token: str) -> dict:
     meta = gql(
         """
@@ -78,52 +118,44 @@ def fetch_all_metrics(login: str, token: str) -> dict:
     today_str = today.isoformat()
     created_date = datetime.fromisoformat(meta["createdAt"].replace("Z", "+00:00")).date()
 
-    # Fetch each calendar year for exact all-time totals and streaks
-    year_query = """
+    # Rolling last-year calendar (matches "X contributions in the last year" on GitHub profile)
+    year_total, rolling_days = fetch_calendar_html(login, None)
+
+    # Per-year calendars for exact all-time total & streaks (including private contributions)
+    all_days: dict[str, int] = {}
+    all_time_total = 0
+    for yr in sorted(meta["contributionsCollection"]["contributionYears"]):
+        yr_total, yr_days = fetch_calendar_html(login, yr)
+        all_time_total += yr_total
+        all_days.update(yr_days)
+    all_days.update(rolling_days)
+
+    # PRs & Issues via GraphQL across years
+    pr_issue_query = """
     query($login: String!, $from: DateTime!, $to: DateTime!) {
       user(login: $login) {
         contributionsCollection(from: $from, to: $to) {
-          totalCommitContributions
           totalPullRequestContributions
           totalIssueContributions
-          restrictedContributionsCount
-          contributionCalendar {
-            totalContributions
-            weeks { contributionDays { contributionCount date } }
-          }
         }
       }
     }
     """
-    all_days: dict[str, int] = {}
-    all_time_total = 0
-    all_time_commits = 0
     all_time_prs = 0
     all_time_issues = 0
-
     for yr in sorted(meta["contributionsCollection"]["contributionYears"]):
         d = gql(
-            year_query,
+            pr_issue_query,
             {"login": login, "from": f"{yr}-01-01T00:00:00Z", "to": f"{yr}-12-31T23:59:59Z"},
             token,
         )["contributionsCollection"]
-        all_time_total += d["contributionCalendar"]["totalContributions"]
-        all_time_commits += d["totalCommitContributions"] + d["restrictedContributionsCount"]
         all_time_prs += d["totalPullRequestContributions"]
         all_time_issues += d["totalIssueContributions"]
-        for w in d["contributionCalendar"]["weeks"]:
-            for day in w["contributionDays"]:
-                all_days[day["date"]] = day["contributionCount"]
 
-    # Rolling 365-day window (matches GitHub profile calendar)
-    start_365 = (today - timedelta(days=364)).isoformat()
-    year_contribs = sum(cnt for dt, cnt in all_days.items() if start_365 <= dt <= today_str)
-
-    # Last 31 days for activity graph
-    graph_days = []
-    for offset in range(30, -1, -1):
-        dt = (today - timedelta(days=offset)).isoformat()
-        graph_days.append((dt, all_days.get(dt, 0)))
+    # Last 31 days from rolling calendar
+    sorted_rolling = sorted((dt, cnt) for dt, cnt in rolling_days.items() if dt <= today_str)
+    graph_days = sorted_rolling[-31:]
+    active_days_year = sum(1 for _, cnt in sorted_rolling if cnt > 0)
 
     # Streaks up to today (if today has 0 commits so far, preserve yesterday's active streak)
     items = sorted((dt, cnt) for dt, cnt in all_days.items() if dt <= today_str)
@@ -149,7 +181,6 @@ def fetch_all_metrics(login: str, token: str) -> dict:
         else:
             streak = 0
 
-    # Languages across public owned non-fork repos
     lang_bytes: dict[str, int] = {}
     repos = meta["repositories"]["nodes"]
     for repo in repos:
@@ -162,8 +193,8 @@ def fetch_all_metrics(login: str, token: str) -> dict:
         "created": created_date,
         "today": today,
         "all_time_total": all_time_total,
-        "year_total": year_contribs,
-        "commits": all_time_commits,
+        "year_total": year_total,
+        "active_days_year": active_days_year,
         "prs": all_time_prs,
         "issues": all_time_issues,
         "repos": len(repos),
@@ -175,13 +206,6 @@ def fetch_all_metrics(login: str, token: str) -> dict:
     }
 
 
-def fmt_date(iso_str: str) -> str:
-    if not iso_str:
-        return "–"
-    dt = datetime.strptime(iso_str, "%Y-%m-%d")
-    return dt.strftime("%b %d, %Y").replace(" 0", " ")
-
-
 def fmt_short(iso_str: str) -> str:
     if not iso_str:
         return "–"
@@ -190,7 +214,7 @@ def fmt_short(iso_str: str) -> str:
 
 
 def compute_rank(m: dict) -> tuple[str, float]:
-    score = m["commits"] * 1.0 + m["prs"] * 3.0 + m["issues"] * 1.5 + m["stars"] * 4.0 + m["repos"] * 2.0
+    score = m["all_time_total"] * 1.0 + m["prs"] * 3.0 + m["issues"] * 1.5 + m["stars"] * 4.0 + m["repos"] * 2.0
     if score >= 500:
         return "S", 0.92
     if score >= 250:
@@ -208,18 +232,18 @@ def render_stats_svg(m: dict) -> str:
     circ = 2 * 3.14159 * r
     dash = circ * pct
     rows = [
-        ("Total Commits (All Time):", str(m["commits"])),
+        ("Total Contributions (All Time):", str(m["all_time_total"])),
         ("Contributions (Last Year):", str(m["year_total"])),
+        ("Active Days (Last Year):", str(m["active_days_year"])),
         ("Pull Requests / Issues:", f"{m['prs']} / {m['issues']}"),
-        ("Public Repositories:", str(m["repos"])),
-        ("Total Stars Earned:", str(m["stars"])),
+        ("Public Repos / Stars:", f"{m['repos']} / {m['stars']}"),
     ]
     row_svg = []
     for i, (label, val) in enumerate(rows):
         y = 70 + i * 22
         row_svg.append(
             f'<text x="24" y="{y}" font-size="13" fill="#c9d1d9" font-weight="600">{label}</text>'
-            f'<text x="278" y="{y}" font-size="13" fill="#58A6FF" font-weight="700" text-anchor="end">{val}</text>'
+            f'<text x="284" y="{y}" font-size="13" fill="#58A6FF" font-weight="700" text-anchor="end">{val}</text>'
         )
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="430" height="182" viewBox="0 0 430 182" fill="none">
@@ -227,7 +251,7 @@ def render_stats_svg(m: dict) -> str:
 <rect width="430" height="182" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
 <text x="24" y="34" font-size="16" font-weight="700" fill="#58A6FF">{m['name']}'s GitHub Stats</text>
 {''.join(row_svg)}
-<g transform="translate(358, 102)">
+<g transform="translate(360, 102)">
   <circle cx="0" cy="0" r="{r}" stroke="#21262d" stroke-width="7" fill="none"/>
   <circle cx="0" cy="0" r="{r}" stroke="#58A6FF" stroke-width="7" fill="none"
     stroke-linecap="round" stroke-dasharray="{dash:.1f} {circ:.1f}" transform="rotate(-90)"/>
@@ -275,14 +299,13 @@ def render_graph_svg(m: dict) -> str:
 
     coords = []
     for i, (dt, cnt) in enumerate(days):
-        x = pl + (i / (len(days) - 1)) * pw
+        x = pl + (i / max(len(days) - 1, 1)) * pw
         y = pt + ph - (cnt / y_top) * ph
         coords.append((x, y, dt, cnt))
 
     line_pts = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in coords)
     area_pts = f"{pl},{pt + ph} {line_pts} {pl + pw},{pt + ph}"
 
-    # Y gridlines (5 steps)
     grids = []
     for step in range(6):
         val = int(round(y_top * step / 5))
@@ -292,13 +315,11 @@ def render_graph_svg(m: dict) -> str:
             f'<text x="{pl - 10}" y="{gy + 4:.1f}" font-size="11" fill="#8b949e" text-anchor="end">{val}</text>'
         )
 
-    # X axis labels every 5 days
     x_labels = []
     for i in range(0, len(coords), 5):
         x, _, dt, _ = coords[i]
-        lbl = fmt_short(dt)
-        x_labels.append(f'<text x="{x:.1f}" y="{pt + ph + 20}" font-size="11" fill="#8b949e" text-anchor="middle">{lbl}</text>')
-    if (len(coords) - 1) % 5 != 0:
+        x_labels.append(f'<text x="{x:.1f}" y="{pt + ph + 20}" font-size="11" fill="#8b949e" text-anchor="middle">{fmt_short(dt)}</text>')
+    if coords and (len(coords) - 1) % 5 != 0:
         x, _, dt, _ = coords[-1]
         x_labels.append(f'<text x="{x:.1f}" y="{pt + ph + 20}" font-size="11" fill="#8b949e" text-anchor="middle">{fmt_short(dt)}</text>')
 
@@ -385,7 +406,7 @@ def main() -> None:
     print(
         f"Generated analytics for {LOGIN}: "
         f"all_time={metrics['all_time_total']}, year={metrics['year_total']}, "
-        f"commits={metrics['commits']}, repos={metrics['repos']}, "
+        f"active_days={metrics['active_days_year']}, repos={metrics['repos']}, "
         f"streak={metrics['current_streak'][0]}/{metrics['longest_streak'][0]}"
     )
 
