@@ -2,10 +2,12 @@ name: Update GitHub Analytics
 
 on:
   schedule:
-    - cron: "15 */4 * * *" # every 4 hours so dates, streaks & graphs stay current
+    - cron: "37 1,7,13,19 * * *" # off-peak minute avoids :00/:15/:30/:45 GitHub cron drops
   push:
     branches:
       - main
+  repository_dispatch:
+    types: [refresh-stats]
   workflow_dispatch:
 
 permissions:
