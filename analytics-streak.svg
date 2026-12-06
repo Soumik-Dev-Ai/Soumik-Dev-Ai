@@ -9,9 +9,9 @@
 <text x="72" y="128" font-size="10" fill="#8b949e" text-anchor="middle">May 7, 2022 - Present</text>
 
 <circle cx="215" cy="70" r="32" stroke="#58A6FF" stroke-width="4" fill="none"/>
-<text x="215" y="79" font-size="26" font-weight="800" fill="#c9d1d9" text-anchor="middle">4</text>
+<text x="215" y="79" font-size="26" font-weight="800" fill="#c9d1d9" text-anchor="middle">0</text>
 <text x="215" y="122" font-size="12" font-weight="700" fill="#58A6FF" text-anchor="middle">Current Streak</text>
-<text x="215" y="142" font-size="10" fill="#8b949e" text-anchor="middle">Dec 1 - Dec 4</text>
+<text x="215" y="142" font-size="10" fill="#8b949e" text-anchor="middle">No active streak</text>
 
 <text x="358" y="78" font-size="28" font-weight="700" fill="#c9d1d9" text-anchor="middle">4</text>
 <text x="358" y="106" font-size="12" font-weight="600" fill="#c9d1d9" text-anchor="middle">Longest Streak</text>
